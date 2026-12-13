@@ -17,10 +17,13 @@ const estadoApp = {
   agentes: [],
   ejecutando: false,
   cargandoMensajes: false,
+  pendienteMensajes: null,
   eventos: null,
   temporizadorMensajes: 0,
   temporizadorLista: 0,
   pegado: false,
+  editando: null,
+  copiar: new Map(),
 };
 
 /* ---------------------------------- utilidades --------------------------------- */
@@ -63,6 +66,32 @@ function aviso(texto, tipo = "") {
     el.style.transition = "opacity .25s";
     setTimeout(() => el.remove(), 300);
   }, tipo === "error" ? 7000 : 3800);
+}
+
+async function copiarTexto(texto) {
+  const limpio = String(texto ?? "");
+  if (!limpio) { aviso("No hay texto que copiar."); return; }
+  try {
+    await navigator.clipboard.writeText(limpio);
+    aviso("Copiado al portapapeles.");
+    return;
+  } catch {}
+  const area = document.createElement("textarea");
+  area.value = limpio;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "-1000px";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  try {
+    document.execCommand("copy");
+    aviso("Copiado al portapapeles.");
+  } catch {
+    aviso("No se pudo copiar.", "error");
+  } finally {
+    area.remove();
+  }
 }
 
 async function api(ruta, opciones = {}) {
@@ -113,7 +142,7 @@ function markdown(bruto) {
 
   let texto = String(bruto ?? "").replace(/\r\n?/g, "\n");
   texto = texto.replace(/```([^\n`]*)\n([\s\S]*?)(?:```|$)/g, (_, idioma, codigo) =>
-    guardarBloque(`<pre><code data-lang="${escapar(idioma.trim())}">${escapar(codigo.replace(/\n$/, ""))}</code></pre>`));
+    guardarBloque(`<div class="bloque-codigo"><button type="button" class="copiar-codigo" title="Copiar código">Copiar</button><pre><code data-lang="${escapar(idioma.trim())}">${escapar(codigo.replace(/\n$/, ""))}</code></pre></div>`));
 
   const lineas = escapar(texto).split("\n");
   const salida = [];
@@ -328,13 +357,16 @@ function pintarSesiones() {
 async function abrirSesion(id) {
   if (!id) return;
   if (estadoApp.sesion && estadoApp.sesion.id === id) return;
+  if (estadoApp.editando) cancelarEdicion();
   estadoApp.sesion = estadoApp.sesiones.find((s) => s.id === id) || { id };
   estadoApp.mensajes = [];
   estadoApp.ejecutando = false;
   pintarSesiones();
   pintarCabecera();
   actualizarCompositor();
-  await cargarMensajes(true);
+  const carga = cargarMensajes(true);
+  pintarMensajes();
+  await carga;
 }
 
 function pintarCabecera() {
@@ -358,15 +390,28 @@ function pintarCabecera() {
 /* ---------------------------------- mensajes ---------------------------------- */
 
 async function cargarMensajes(forzarAbajo = false) {
-  if (!estadoApp.sesion || estadoApp.cargandoMensajes) return;
+  if (!estadoApp.sesion) return;
+  if (estadoApp.cargandoMensajes) {
+    estadoApp.pendienteMensajes = {
+      forzar: Boolean(forzarAbajo) || Boolean(estadoApp.pendienteMensajes && estadoApp.pendienteMensajes.forzar),
+    };
+    return;
+  }
   const id = estadoApp.sesion.id;
   estadoApp.cargandoMensajes = true;
   const caja = $("#chat");
   const abajo = forzarAbajo || caja.scrollHeight - caja.scrollTop - caja.clientHeight < 130;
   try {
-    const datos = await api(`/api/session/${encodeURIComponent(id)}/message?limit=80`);
+    const datos = await api(`/api/session/${encodeURIComponent(id)}/message?limit=120&order=desc`);
+    // Si mientras tanto se abrio otra conversacion, esta respuesta ya no vale:
+    // el finally lanzara la carga pendiente de la conversacion correcta.
     if (!estadoApp.sesion || estadoApp.sesion.id !== id) return;
-    estadoApp.mensajes = datos.data || datos || [];
+    const crudos = datos.data || datos || [];
+    // La API devuelve los mas nuevos primero. El chat se pinta del mas antiguo
+    // al mas reciente, para que el mensaje enviado quede antes de la respuesta.
+    estadoApp.mensajes = crudos
+      .slice()
+      .sort((a, b) => ((a.time && a.time.created) || 0) - ((b.time && b.time.created) || 0));
     pintarMensajes();
     if (abajo) requestAnimationFrame(() => { caja.scrollTop = caja.scrollHeight; });
   } catch (e) {
@@ -380,6 +425,11 @@ async function cargarMensajes(forzarAbajo = false) {
     }
   } finally {
     estadoApp.cargandoMensajes = false;
+    if (estadoApp.pendienteMensajes) {
+      const pendiente = estadoApp.pendienteMensajes;
+      estadoApp.pendienteMensajes = null;
+      if (estadoApp.sesion) cargarMensajes(pendiente.forzar);
+    }
   }
 }
 
@@ -400,8 +450,15 @@ function htmlHerramienta(p) {
 
 function htmlUsuario(m) {
   const creado = (m.time && (m.time.created || m.time.completed)) || 0;
-  return `<div class="msg user">
-    <div class="msg-quien"><span class="avatar user">Tú</span><span>${hora(creado)}</span></div>
+  estadoApp.copiar.set(m.id, m.text || "");
+  return `<div class="msg user" data-id="${escapar(m.id)}">
+    <div class="msg-quien">
+      <span class="avatar user">Tú</span><span>${hora(creado)}</span>
+      <span class="msg-acciones">
+        <button type="button" class="accion" data-accion="copiar" data-id="${escapar(m.id)}" title="Copiar mensaje">Copiar</button>
+        <button type="button" class="accion" data-accion="editar" data-id="${escapar(m.id)}" title="Editar y reenviar">Editar</button>
+      </span>
+    </div>
     <div class="burbuja">${markdown(m.text || "")}</div>
   </div>`;
 }
@@ -425,7 +482,7 @@ function agruparTurnos(lista) {
   return grupos;
 }
 
-function htmlTurno(msgs, indice) {
+function htmlTurno(msgs, indice, usuarioPrevio) {
   const primero = msgs[0] || {};
   const creado = (primero.time && (primero.time.created || primero.time.completed)) || 0;
   const razonamientos = [];
@@ -443,6 +500,9 @@ function htmlTurno(msgs, indice) {
     }
   }
 
+  const clave = primero.id || `turno-${indice}`;
+  estadoApp.copiar.set(clave, textos.join("\n\n"));
+  const puedeRegenerar = Boolean(usuarioPrevio) && !estadoApp.ejecutando;
   const acciones = razonamientos.length + herramientas.length;
   const piezas = [];
   if (acciones) {
@@ -465,13 +525,20 @@ function htmlTurno(msgs, indice) {
     piezas.push(`<div class="burbuja error">
       <b>El modelo no respondió.</b><br>
       ${escapar(e.message || "Error desconocido")}${e.status ? ` (${escapar(e.status)})` : ""}
-      ${credencial ? `<br>El teléfono rechazó la credencial de <code>${escapar(modelo)}</code>. Elige otro modelo en la lista de arriba y vuelve a enviar.` : "<br>Prueba a reenviar o elige otro modelo."}
+      ${credencial ? `<br>El teléfono rechazó la credencial de <code>${escapar(modelo)}</code>. Elige otro modelo en la lista de arriba o regenera con otro modelo.` : "<br>Puedes regenerar la respuesta sin volver a escribir el mensaje."}
+      ${puedeRegenerar ? `<div class="acciones-error"><button type="button" class="accion fuerte" data-accion="regenerar" data-usuario="${escapar(usuarioPrevio)}">Regenerar respuesta</button></div>` : ""}
     </div>`);
   }
 
   if (!piezas.length) return "";
-  return `<div class="msg assistant" data-id="${escapar(primero.id || indice)}">
-    <div class="msg-quien"><span class="avatar asistente">A</span><span>AntiGem</span><span>${hora(creado)}</span></div>
+  return `<div class="msg assistant" data-id="${escapar(clave)}">
+    <div class="msg-quien">
+      <span class="avatar asistente">A</span><span>AntiGem</span><span>${hora(creado)}</span>
+      <span class="msg-acciones">
+        ${textos.length ? `<button type="button" class="accion" data-accion="copiar" data-id="${escapar(clave)}" title="Copiar respuesta">Copiar</button>` : ""}
+        ${puedeRegenerar ? `<button type="button" class="accion" data-accion="regenerar" data-usuario="${escapar(usuarioPrevio)}" title="Volver a generar esta respuesta">Regenerar</button>` : ""}
+      </span>
+    </div>
     ${piezas.join("")}
   </div>`;
 }
@@ -492,18 +559,23 @@ function pintarMensajes() {
 
   if (!grupos.length && !estadoApp.ejecutando) {
     bienvenida.classList.add("oculto");
-    caja.innerHTML = '<div class="bienvenida"><h2>Conversación nueva</h2><p>Escribe abajo para empezar. El agente trabaja en el teléfono y aquí ves la respuesta.</p></div>';
+    caja.innerHTML = estadoApp.cargandoMensajes
+      ? '<div class="bienvenida"><p>Abriendo conversación…</p></div>'
+      : '<div class="bienvenida"><h2>Conversación nueva</h2><p>Escribe abajo para empezar. El agente trabaja en el teléfono y aquí ves la respuesta.</p></div>';
     return;
   }
 
   bienvenida.classList.add("oculto");
+  estadoApp.copiar.clear();
   let html = "";
   let hayTurno = false;
+  let usuarioPrevio = null;
   grupos.forEach((g, i) => {
     if (g.tipo === "user") {
+      usuarioPrevio = g.m.id;
       html += htmlUsuario(g.m);
     } else if (g.tipo === "turno") {
-      const trozo = htmlTurno(g.msgs, i);
+      const trozo = htmlTurno(g.msgs, i, usuarioPrevio);
       if (trozo) {
         html += trozo;
         hayTurno = true;
@@ -517,6 +589,7 @@ function pintarMensajes() {
     html += `<div class="msg assistant"><div class="msg-quien"><span class="avatar asistente">A</span><span>AntiGem</span></div><div class="burbuja"><span class="pensando"><span class="puntos"><i></i><i></i><i></i></span> trabajando en el teléfono…</span></div></div>`;
   }
   caja.innerHTML = html;
+  if (estadoApp.editando) marcarEditando(estadoApp.editando.id);
 }
 
 function hayTurnoConTexto(grupos) {
@@ -528,15 +601,19 @@ function hayTurnoConTexto(grupos) {
 /* --------------------------------- compositor --------------------------------- */
 
 function actualizarCompositor() {
-  const listo = estadoApp.conectado && estadoApp.sesion;
+  const listo = Boolean(estadoApp.conectado && estadoApp.sesion);
   const texto = $("#texto");
+  const editando = Boolean(estadoApp.editando);
   texto.disabled = !listo;
   $("#btn-enviar").disabled = !listo || estadoApp.ejecutando || !texto.value.trim();
   $("#btn-detener").classList.toggle("oculto", !(estadoApp.ejecutando && listo));
   $("#btn-enviar").classList.toggle("oculto", estadoApp.ejecutando && listo);
-  texto.placeholder = listo
-    ? "Escribe un mensaje…  (Enter envía · Shift+Enter salto de línea)"
-    : "Sin conexión con el teléfono";
+  $("#editando").classList.toggle("oculto", !editando);
+  texto.placeholder = !listo
+    ? "Sin conexión con el teléfono"
+    : editando
+      ? "Edita el mensaje y pulsa Enviar…"
+      : "Escribe un mensaje…  (Enter envía · Shift+Enter salto de línea)";
 }
 
 function ajustarAltura() {
@@ -545,10 +622,112 @@ function ajustarAltura() {
   t.style.height = Math.min(t.scrollHeight, 220) + "px";
 }
 
+function mensajePorId(id) {
+  return estadoApp.mensajes.find((m) => m.id === id) || null;
+}
+
+function esUltimoMensajeDeUsuario(id) {
+  const usuarios = estadoApp.mensajes.filter((m) => m.type === "user");
+  return Boolean(usuarios.length) && usuarios[usuarios.length - 1].id === id;
+}
+
+function editarMensaje(id) {
+  if (estadoApp.ejecutando) { aviso("Espera a que termine la respuesta actual."); return; }
+  const m = mensajePorId(id);
+  if (!m || m.type !== "user") { aviso("No encontré ese mensaje.", "error"); return; }
+  estadoApp.editando = { id: m.id, texto: m.text || "" };
+  const texto = $("#texto");
+  texto.value = m.text || "";
+  ajustarAltura();
+  actualizarCompositor();
+  texto.focus();
+  texto.setSelectionRange(texto.value.length, texto.value.length);
+  $("#editando-texto").textContent = esUltimoMensajeDeUsuario(m.id)
+    ? "Al enviar se reemplaza este mensaje por la versión editada."
+    : "Al enviar se eliminarán los mensajes posteriores y se enviará la versión editada.";
+  marcarEditando(m.id);
+  $("#texto").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function marcarEditando(id) {
+  $$("#mensajes .msg.editando").forEach((el) => el.classList.remove("editando"));
+  if (!id) return;
+  const el = $$("#mensajes .msg").find((m) => m.dataset.id === id);
+  if (el) el.classList.add("editando");
+}
+
+function cancelarEdicion(limpiar = true) {
+  if (!estadoApp.editando) return;
+  estadoApp.editando = null;
+  marcarEditando(null);
+  if (limpiar) {
+    $("#texto").value = "";
+    ajustarAltura();
+  }
+  actualizarCompositor();
+}
+
+async function revertirHasta(sesionID, mensajeID) {
+  await api(`/api/session/${encodeURIComponent(sesionID)}/revert/stage`, {
+    method: "POST",
+    body: JSON.stringify({ messageID: mensajeID, files: false }),
+  });
+  await api(`/api/session/${encodeURIComponent(sesionID)}/revert/commit`, {
+    method: "POST",
+    body: "{}",
+  });
+}
+
+async function reemplazarYEnviar(sesionID, mensajeID, texto, origen) {
+  estadoApp.ejecutando = true;
+  actualizarCompositor();
+  try {
+    await revertirHasta(sesionID, mensajeID);
+    await api(`/api/session/${encodeURIComponent(sesionID)}/prompt`, {
+      method: "POST",
+      body: JSON.stringify({ text: texto }),
+    });
+    estadoApp.editando = null;
+    marcarEditando(null);
+    $("#texto").value = "";
+    ajustarAltura();
+    actualizarCompositor();
+    programarMensajes(120);
+    programarLista(1200);
+    aviso(origen === "editar" ? "Mensaje actualizado." : "Generando de nuevo…");
+  } catch (e) {
+    estadoApp.ejecutando = false;
+    actualizarCompositor();
+    aviso(`No se pudo ${origen === "editar" ? "editar" : "regenerar"}: ${e.message}`, "error");
+    cargarMensajes(true);
+    if (origen === "editar") {
+      // El mensaje original ya se retiro del servidor: deja el texto en el
+      // compositor para que el usuario pueda enviarlo como mensaje nuevo.
+      estadoApp.editando = null;
+      marcarEditando(null);
+      $("#texto").value = texto;
+      ajustarAltura();
+      actualizarCompositor();
+    }
+  }
+}
+
 async function enviar() {
   const texto = $("#texto").value.trim();
   if (!texto || !estadoApp.sesion || !estadoApp.conectado || estadoApp.ejecutando) return;
   const id = estadoApp.sesion.id;
+
+  if (estadoApp.editando) {
+    const editando = estadoApp.editando;
+    if (!texto.trim()) return;
+    if (!esUltimoMensajeDeUsuario(editando.id)) {
+      const seguir = window.confirm("Se eliminarán los mensajes posteriores a este punto y se enviará la versión editada.\n\n¿Continuar?");
+      if (!seguir) return;
+    }
+    await reemplazarYEnviar(id, editando.id, texto, "editar");
+    return;
+  }
+
   $("#texto").value = "";
   ajustarAltura();
   estadoApp.ejecutando = true;
@@ -569,6 +748,19 @@ async function enviar() {
     aviso(`No se pudo enviar: ${e.message}`, "error");
     pintarMensajes();
   }
+}
+
+async function regenerar(usuarioID) {
+  if (!estadoApp.sesion || estadoApp.ejecutando) { aviso("Espera a que termine la respuesta actual."); return; }
+  const m = mensajePorId(usuarioID);
+  if (!m || m.type !== "user") { aviso("No encontré el mensaje original para regenerar.", "error"); return; }
+  if (!esUltimoMensajeDeUsuario(usuarioID)) {
+    const seguir = window.confirm("Se eliminarán los mensajes posteriores a este punto y se volverá a generar la respuesta.\n\n¿Continuar?");
+    if (!seguir) return;
+  }
+  estadoApp.editando = null;
+  actualizarCompositor();
+  await reemplazarYEnviar(estadoApp.sesion.id, usuarioID, m.text || "", "regenerar");
 }
 
 async function detener() {
@@ -658,6 +850,7 @@ function modeloPreferido() {
 
 async function nuevaConversacion() {
   if (!estadoApp.conectado) { aviso("Conecta el teléfono primero."); return; }
+  if (estadoApp.editando) cancelarEdicion();
   const modelo = modeloPreferido();
   const agente = (estadoApp.sesion && estadoApp.sesion.agent) || (estadoApp.sesiones.find((s) => s.agent) || {}).agent || null;
   try {
@@ -785,15 +978,42 @@ function conectarBotones() {
   $("#btn-tema").addEventListener("click", alternarTema);
   $("#btn-enviar").addEventListener("click", enviar);
   $("#btn-detener").addEventListener("click", detener);
+  $("#btn-cancelar-edicion").addEventListener("click", () => { cancelarEdicion(); $("#texto").focus(); });
   $("#sel-modelo").addEventListener("change", cambiarModelo);
   $("#sel-agente").addEventListener("change", cambiarAgente);
+
+  $("#mensajes").addEventListener("click", (e) => {
+    const codigo = e.target.closest(".copiar-codigo");
+    if (codigo) {
+      const bloque = codigo.closest(".bloque-codigo");
+      copiarTexto(bloque ? bloque.querySelector("code")?.textContent || "" : "");
+      codigo.classList.add("hecho");
+      codigo.textContent = "Copiado";
+      setTimeout(() => {
+        codigo.classList.remove("hecho");
+        codigo.textContent = "Copiar";
+      }, 1300);
+      return;
+    }
+    const boton = e.target.closest("button.accion");
+    if (!boton) return;
+    const accion = boton.dataset.accion;
+    if (accion === "copiar") copiarTexto(estadoApp.copiar.get(boton.dataset.id) || mensajePorId(boton.dataset.id)?.text || "");
+    else if (accion === "editar") editarMensaje(boton.dataset.id);
+    else if (accion === "regenerar") regenerar(boton.dataset.usuario);
+  });
 
   $$("[data-cerrar]").forEach((b) => b.addEventListener("click", () => $("#" + b.dataset.cerrar).classList.add("oculto")));
   $$(".modal").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) m.classList.add("oculto"); }));
 
   const texto = $("#texto");
-  texto.addEventListener("input", () => { ajustarAltura(); $("#btn-enviar").disabled = !texto.value.trim() || estadoApp.ejecutando || !estadoApp.conectado || !estadoApp.sesion; });
+  texto.addEventListener("input", () => { ajustarAltura(); actualizarCompositor(); });
   texto.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && estadoApp.editando) {
+      e.preventDefault();
+      cancelarEdicion();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       enviar();
@@ -801,7 +1021,10 @@ function conectarBotones() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") $$(".modal").forEach((m) => m.classList.add("oculto"));
+    if (e.key === "Escape") {
+      $$(".modal").forEach((m) => m.classList.add("oculto"));
+      if (estadoApp.editando && document.activeElement !== $("#texto")) cancelarEdicion();
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); nuevaConversacion(); }
   });
 }

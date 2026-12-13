@@ -41,6 +41,11 @@ La ventana también puede:
 - Mostrar un **diagnóstico** con el estado de adb, el puente y los puertos.
 - Cambiar de **modelo** y de **agente** por conversación.
 - **Detener** una respuesta en curso.
+- **Copiar** cualquier mensaje (y los bloques de código) con un clic.
+- **Editar** un mensaje tuyo y reenviarlo: el teléfono descarta lo posterior y
+  responde otra vez desde ese punto.
+- **Regenerar** una respuesta, también desde el aviso de error del modelo, sin
+  volver a escribir el mensaje.
 
 ## Qué necesita el teléfono
 
