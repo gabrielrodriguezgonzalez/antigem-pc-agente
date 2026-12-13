@@ -25,9 +25,30 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
+      - name: Incluir adb en el ejecutable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force bin\adb | Out-Null
+          $pt = $null
+          if ($env:ANDROID_HOME -and (Test-Path "$env:ANDROID_HOME\platform-tools\adb.exe")) {
+            $pt = "$env:ANDROID_HOME\platform-tools"
+          } elseif ($env:ANDROID_SDK_ROOT -and (Test-Path "$env:ANDROID_SDK_ROOT\platform-tools\adb.exe")) {
+            $pt = "$env:ANDROID_SDK_ROOT\platform-tools"
+          }
+          if (-not $pt) {
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile pt.zip
+            Expand-Archive pt.zip -DestinationPath pt -Force
+            $pt = "pt\platform-tools"
+          }
+          Copy-Item "$pt\adb.exe" bin\adb\
+          Copy-Item "$pt\AdbWinApi.dll" bin\adb\
+          Copy-Item "$pt\AdbWinUsbApi.dll" bin\adb\
+          Get-ChildItem bin\adb | Format-Table Name, Length
+
       - name: Compilar ejecutable
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name AntiGemPC main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name AntiGemPC --add-data "bin/adb;adb" main.py
 
       - name: Publicar artefacto
         uses: actions/upload-artifact@v4

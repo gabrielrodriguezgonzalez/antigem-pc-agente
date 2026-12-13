@@ -30,8 +30,8 @@ llegue al puerto 4096 **del PC**. Por eso el PC puede escuchar solo en
 - **Enlace de emparejamiento + QR**: se abre en el teléfono y entra directo,
   sin escribir contraseñas.
 - **Diagnóstico** y registro en vivo.
-- La primera vez descarga OpenCode (~130 MB) y las Platform Tools de Android
-  (~15 MB) si no están instalados. No pide permisos de administrador.
+- La primera vez descarga OpenCode (~130 MB) si no está en el PC. `adb` ya va
+  incluido dentro del ejecutable; no descarga las Platform Tools.
 
 ## Requisitos en el teléfono (una sola vez)
 
@@ -53,7 +53,7 @@ El enlace caduca a los 5 minutos; usa **Nuevo enlace** para generar otro.
 
 ## Notas
 
-- Los datos de la app (config, registro, OpenCode y adb descargados) se guardan
+- Los datos de la app (config, registro y OpenCode descargado) se guardan
   en `%APPDATA%\AntiGemPC`.
 - El servidor usa una contraseña aleatoria guardada en `config.json` y solo
   escucha en `127.0.0.1`.
@@ -71,3 +71,9 @@ gh workflow run build-exe.yml
 ```
 
 El artefacto `AntiGemPC-windows` contiene `AntiGemPC.exe`.
+
+## Historial
+
+- **v1.0.1** — `adb` incluido dentro del ejecutable (la descarga de Google
+  devolvía 404) y mensajes de error de descarga con la causa real.
+- **v1.0.0** — primera versión.

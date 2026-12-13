@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -37,7 +38,7 @@ except Exception:  # pragma: no cover - el QR es opcional
     qrcode = None
 
 APP = "AntiGem PC · Agente por USB"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 DEFAULT_PORT = 4096
 IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
@@ -113,22 +114,53 @@ def download(url: str, dest: Path, log) -> Path:
     log(f"Descargando {url}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": f"AntiGemPC/{VERSION}"})
-    with urllib.request.urlopen(req, timeout=60) as response, open(dest, "wb") as fh:
-        total = int(response.headers.get("Content-Length") or 0)
-        done = 0
-        last = 0.0
-        while True:
-            chunk = response.read(262144)
-            if not chunk:
-                break
-            fh.write(chunk)
-            done += len(chunk)
-            now = time.time()
-            if total and now - last > 2:
-                last = now
-                log(f"  {done * 100 // total}% · {done // 1048576} MB de {total // 1048576} MB")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response, open(dest, "wb") as fh:
+            total = int(response.headers.get("Content-Length") or 0)
+            done = 0
+            last = 0.0
+            while True:
+                chunk = response.read(262144)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                now = time.time()
+                if total and now - last > 2:
+                    last = now
+                    log(f"  {done * 100 // total}% · {done // 1048576} MB de {total // 1048576} MB")
+    except urllib.error.HTTPError as exc:
+        _discard(dest)
+        raise RuntimeError(
+            f"El servidor respondió {exc.code} al descargar:\n{url}\n\n"
+            "Comprueba que el PC tiene internet y vuelve a intentarlo."
+        ) from None
+    except urllib.error.URLError as exc:
+        _discard(dest)
+        raise RuntimeError(
+            f"No se pudo conectar para descargar:\n{url}\n\n"
+            f"Motivo: {exc.reason}\n"
+            "Revisa la conexión a internet o el firewall del PC."
+        ) from None
+    except (socket.timeout, TimeoutError):
+        _discard(dest)
+        raise RuntimeError(
+            f"La descarga tardó demasiado y se canceló:\n{url}\n\n"
+            "Comprueba la conexión y vuelve a intentarlo."
+        ) from None
+    except Exception:
+        _discard(dest)
+        raise
     log("Descarga terminada.")
     return dest
+
+
+def _discard(path: Path) -> None:
+    try:
+        path.unlink()
+    except Exception:
+        pass
+
 
 
 def extract_zip(archive: Path, dest: Path) -> None:
@@ -166,7 +198,30 @@ def ensure_opencode(log) -> Path:
     raise RuntimeError("No se encontró opencode.exe dentro del paquete descargado.")
 
 
+def app_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def resource_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", app_dir()))
+    return app_dir()
+
+
 def ensure_adb(log) -> Path:
+    exe_name = "adb.exe" if IS_WINDOWS else "adb"
+    candidates = [
+        resource_dir() / "adb" / exe_name,
+        app_dir() / "adb" / exe_name,
+        app_dir() / exe_name,
+        TOOLS / "platform-tools" / exe_name,
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+
     local = Path(os.environ.get("LOCALAPPDATA") or Path.home())
     found = find_executable(
         ["adb.exe", "adb"],
@@ -179,18 +234,64 @@ def ensure_adb(log) -> Path:
     if found:
         return found
 
-    log("adb no está en el PC. Se descargan las Platform Tools de Android (~15 MB).")
+    log("adb no está en el PC. Se intenta descargar de una fuente alternativa.")
+    errors = []
+    try:
+        return _adb_from_google(log)
+    except Exception as exc:
+        errors.append(str(exc).strip().splitlines()[0])
+    try:
+        return _adb_from_scrcpy(log)
+    except Exception as exc:
+        errors.append(str(exc).strip().splitlines()[0])
+    raise RuntimeError(
+        "No se pudo obtener adb para el cable USB.\n\n"
+        + "\n".join(errors)
+        + "\n\nDescarga el ejecutable de nuevo desde la Release: incluye adb dentro."
+    )
+
+
+def _adb_from_google(log) -> Path:
     archive = TOOLS / "platform-tools.zip"
     download(PLATFORM_TOOLS_ZIP, archive, log)
     extract_zip(archive, TOOLS)
-    try:
-        archive.unlink()
-    except Exception:
-        pass
+    _discard(archive)
     adb = TOOLS / "platform-tools" / ("adb.exe" if IS_WINDOWS else "adb")
     if adb.exists():
         return adb
-    raise RuntimeError("No se encontró adb dentro de platform-tools.")
+    raise RuntimeError("El paquete de Google no contenía adb.")
+
+
+def _adb_from_scrcpy(log) -> Path:
+    api = "https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
+    req = urllib.request.Request(
+        api,
+        headers={
+            "User-Agent": f"AntiGemPC/{VERSION}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        release = json.loads(response.read().decode("utf-8"))
+    asset = None
+    for item in release.get("assets", []):
+        name = str(item.get("name") or "")
+        if name.startswith("scrcpy-win64") and name.endswith(".zip"):
+            asset = item
+            break
+    if not asset:
+        raise RuntimeError("No se encontró el paquete de scrcpy con adb.")
+    log("Descargando adb desde el paquete de scrcpy…")
+    archive = TOOLS / "scrcpy.zip"
+    download(asset["browser_download_url"], archive, log)
+    target = TOOLS / "scrcpy"
+    extract_zip(archive, target)
+    _discard(archive)
+    for adb in target.rglob("adb.exe" if IS_WINDOWS else "adb"):
+        log(f"adb instalado en {adb}")
+        return adb
+    raise RuntimeError("El paquete de scrcpy no contenía adb.")
+
 
 
 def free_port(start: int) -> int:
@@ -572,10 +673,11 @@ class App:
             threading.Thread(target=self._monitor, daemon=True).start()
         except Exception as exc:
             self.running = False
-            self.log(f"ERROR: {exc}")
+            message = str(exc).strip() or exc.__class__.__name__
+            self.log(f"ERROR: {message}")
             self.ui(lambda: self._status("server", "● Servidor: detenido", "#b00020"))
             self.ui(lambda: self._set_busy(False))
-            self.ui(lambda: self._show_error(str(exc)))
+            self.ui(lambda: self._show_error(message))
             self._stop_agent()
 
     def _prepare_link(self, initial: bool = False) -> bool:
