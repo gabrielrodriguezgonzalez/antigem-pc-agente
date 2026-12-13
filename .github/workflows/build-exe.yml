@@ -48,7 +48,7 @@ jobs:
 
       - name: Compilar ejecutable
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name AntiGemPC --add-data "bin/adb;adb" main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name AntiGemPC --add-data "bin/adb;adb" --add-data "ui;ui" --hidden-import clr --collect-all webview --collect-all clr_loader main.py
 
       - name: Publicar artefacto
         uses: actions/upload-artifact@v4

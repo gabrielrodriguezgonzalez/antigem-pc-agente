@@ -1,103 +1,104 @@
 # AntiGem en el PC · USB
 
-Abre en el PC la **interfaz de AntiGem que se ejecuta en el teléfono**, usando
+Una ventana de escritorio con el chat de **AntiGem**, conectada al teléfono por
 el **cable USB**. El agente, las sesiones, la memoria, las skills y los
-archivos siguen en el teléfono; el PC solo muestra la pantalla y recibe el
-teclado.
+archivos siguen en el teléfono; el PC solo muestra la conversación y le manda
+lo que escribes.
 
 ```
-┌──────────────┐    cable USB     ┌───────────────────────────┐
-│     PC       │ ───────────────► │         Teléfono          │
-│ Edge/Chrome  │  adb forward     │  AntiGem + su conector    │
-│ 127.0.0.1:4097 ◄─────────────── │  127.0.0.1:4097           │
-└──────────────┘                  └───────────────────────────┘
+┌────────────────────────┐      cable USB       ┌───────────────────────────┐
+│           PC           │ ───────────────────► │         Teléfono          │
+│ AntiGemPC.exe          │   adb forward        │  AntiGem + OpenCode       │
+│ ventana propia (chat)  │  127.0.0.1:15001 ──► │  127.0.0.1:<puerto>       │
+└────────────────────────┘                      └───────────────────────────┘
 ```
 
-`adb forward tcp:4097 tcp:4097` hace que el puerto 4097 **del PC** llegue al
-puerto 4097 **del teléfono**. El conector del teléfono publica la interfaz de
-OpenCode que AntiGem ya trae dentro.
+No abre Edge ni Chrome: el chat vive **dentro de la ventana del programa**
+(WebView2, el componente de Windows que ya usa Edge por dentro, pero sin
+navegador a la vista). `adb` va incluido en el `.exe`.
 
 ## Descargar
 
 - [AntiGemPC.exe (última versión)](https://github.com/gabrielrodriguezgonzalez/antigem-pc-agente/releases/latest)
 - [AntiGemPC.exe en el repositorio](https://github.com/gabrielrodriguezgonzalez/antigem-pc-agente/raw/main/bin/AntiGemPC.exe)
 
-## Qué hace la ventana
+## Cómo se usa
 
-- **Conectar**: busca el teléfono por USB, crea el reenvío y comprueba que el
-  conector de AntiGem responde.
-- **Clave**: la clave de 8 caracteres del conector; se guarda en el PC y entra
-  sola en la interfaz.
-- **Abrir AntiGem**: abre (o vuelve a abrir) la interfaz en una ventana de
-  Edge/Chrome en modo aplicación.
-- **Abrir en el teléfono**: trae AntiGem al frente en el teléfono.
-- **Estado**: teléfono, enlace USB, conector y ventana.
-- **Diagnóstico** y registro en vivo.
-- Se reconecta sola si el cable se suelta y se vuelve a conectar.
+1. En el teléfono: **Ajustes → Opciones de desarrollador → Depuración USB**.
+2. Conecta el cable y acepta **«Permitir depuración USB»**.
+3. Abre **AntiGem** en el teléfono y empieza (o abre) una conversación. El
+   plugin del puente deja listo el archivo que el PC necesita.
+4. Abre **AntiGemPC.exe** en el PC.
+5. Cuando la ventana diga **«Conectado»**, elige una conversación o crea una
+   nueva y escribe.
 
-`adb` va **incluido dentro del `.exe`**: no hay que instalar nada en el PC ni
-descargar las Platform Tools. No pide permisos de administrador.
+La ventana también puede:
 
-## Requisitos en el teléfono
+- **Despertar el teléfono** y mantener la pantalla encendida por USB mientras
+  está conectado (`svc power stayon usb`), para que Android no congele AntiGem.
+- **Abrir AntiGem en el teléfono** si se cerró.
+- **Reconectar** si el cable se suelta.
+- Mostrar un **diagnóstico** con el estado de adb, el puente y los puertos.
+- Cambiar de **modelo** y de **agente** por conversación.
+- **Detener** una respuesta en curso.
 
-1. **Depuración USB** activada:
-   Ajustes → Información del teléfono → tocar 7 veces «Número de compilación»;
-   luego Opciones de desarrollador → Depuración USB.
-2. Conectar el cable y aceptar «¿Permitir depuración USB?».
-3. **Conector de AntiGem activo**: si instalaste su arranque automático
-   (`bash instalar-mcp.sh`), arranca solo al abrir AntiGem. Si no, en
-   AntiGem → Terminal:
+## Qué necesita el teléfono
 
-   ```bash
-   cd storage/downloads/proyecto
-   bash iniciar.sh
-   ```
+El plugin **`antigem_pc_conector_v2`** (MCP) se encarga del puente. Expone:
 
-## Uso
+| Herramienta      | Para qué sirve                                              |
+| ---------------- | ----------------------------------------------------------- |
+| `pc_preparar`    | Escribe/refresca el puente (puerto y clave) al abrir el PC. |
+| `pc_estado`      | Comprueba si el puente y el servidor responden.             |
+| `pc_diagnostico` | Informe para resolver problemas de conexión.                |
+| `pc_retirar`     | Borra el puente y deja de compartir el acceso.              |
 
-1. Abre `AntiGemPC.exe` en Windows (se conecta solo al arrancar).
-2. Si es la primera vez, escribe la **clave** que muestra el conector en el
-   teléfono y pulsa **Guardar**.
-3. Pulsa **Conectar**. La ventana de AntiGem se abre sola.
-4. Si el conector no responde, pulsa **Abrir en el teléfono**, espera unos
-   segundos y vuelve a **Conectar**.
+El puente es un archivo pequeño:
 
-El enlace USB es estable: la dirección del PC siempre es
-`http://127.0.0.1:<puerto>` (normalmente 4097).
+```
+/sdcard/antiGem/pc/puente.json
+{ "version": 3, "host": "127.0.0.1", "puerto": 41501, "clave": "…" }
+```
 
-## Notas
+Contiene la clave del servidor local de AntiGem. Cualquier app con acceso al
+almacenamiento compartido puede leerlo, así que úsalo solo en un teléfono
+personal y borra el archivo con `pc_retirar` cuando no lo necesites.
 
-- Los datos de la app (config, registro y perfil del navegador) se guardan en
-  `%APPDATA%\AntiGemPC`.
-- La clave se guarda en `config.json` de esa carpeta y solo protege el acceso
-  al conector; el tráfico no sale de `127.0.0.1`.
-- La ventana usa un perfil propio de Edge/Chrome, separado del navegador
-  normal, para conservar la sesión del conector.
+## En el PC
+
+- Python 3.10+ y Windows 10/11 con **WebView2** (viene con Windows; si falta,
+  el programa muestra el enlace de instalación).
+- `adb` dentro del ejecutable: no hay que instalar Platform Tools.
+- Sin permisos de administrador.
+- Configuración y registro en `%APPDATA%\AntiGemPC\`:
+  - `config.json` — última clave y puertos usados.
+  - `conexion.log` — registro de conexión.
+
+## Compilar
+
+El repositorio incluye un flujo de GitHub Actions que compila el `.exe` en
+Windows y lo publica como artefacto y en `bin/AntiGemPC.exe`:
+
+```bash
+git push origin main
+```
+
+También se puede compilar a mano en un PC con Windows:
+
+```powershell
+pip install -r requirements.txt pyinstaller
+pyinstaller --noconfirm --clean --onefile --windowed --name AntiGemPC `
+  --add-data "bin/adb;adb" --add-data "ui;ui" `
+  --hidden-import clr --collect-submodules webview --collect-data webview main.py
+```
 
 ## Problemas frecuentes
 
-| Síntoma | Solución |
+| Síntoma | Qué hacer |
 | --- | --- |
-| «falta autorizar la depuración USB» | Acepta el aviso en el teléfono; si no aparece, desconecta y reconecta el cable. |
-| «no hay ningún teléfono conectado» | Usa un cable de datos, no solo de carga, y revisa que adb lo vea con **Diagnóstico**. |
-| «el conector no responde» | Abre AntiGem en el teléfono; si no arranca solo, ejecuta `bash iniciar.sh`. |
-| «la clave no es correcta» | Copia la clave actual del conector; cámbiala y pulsa Guardar. |
-| El teléfono cambia de puerto | El programa lo busca solo entre 4097, 4096, 4098 y 5000. |
-| No se abre la ventana | Pulsa **Navegador** para abrir la dirección en el navegador predeterminado. |
-
-## Compilar el .exe
-
-GitHub Actions compila con PyInstaller e incluye `adb.exe` y sus DLL:
-
-```bash
-gh workflow run build-exe.yml
-```
-
-El artefacto `AntiGemPC-windows` contiene `AntiGemPC.exe`.
-
-## Historial
-
-- **v2.0.0** — la interfaz de AntiGem se muestra en el PC por USB
-  (`adb forward`). El agente sigue en el teléfono.
-- **v1.0.1** — `adb` incluido en el ejecutable y errores de descarga claros.
-- **v1.0.0** — primera versión (movía el agente al PC; reemplazada).
+| «No hay ningún teléfono conectado» | Revisa el cable, la Depuración USB y acepta el aviso en el teléfono. |
+| «Falta autorizar la depuración USB» | Desbloquea el teléfono y acepta «Permitir depuración USB». |
+| «No encontré el servidor de AntiGem» | Abre AntiGem y una conversación; en el agente ejecuta `pc_preparar`. |
+| «El servidor rechazó la clave» | Ejecuta `pc_preparar` en AntiGem y pulsa Reconectar. |
+| La ventana no abre | Instala WebView2: <https://go.microsoft.com/fwlink/p/?LinkId=2124703> |
+| El chat no envía | Comprueba que la ventana dice «Conectado» y que el teléfono no está bloqueado. |

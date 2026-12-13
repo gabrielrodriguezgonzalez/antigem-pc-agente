@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AntiGem</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.6 3.4 7.3v9.4L12 21.4l8.6-4.7V7.3L12 2.6Zm0 3.1 5.7 3.1v2.1L12 8.8 6.3 10.9V9.8L12 5.7Zm0 5.4 5.7 3.1v2.1L12 13.2l-5.7 3.1v-2.1L12 11.1Z" fill="currentColor"/></svg>
+      </div>
+      <div class="brand-text">
+        <strong>AntiGem</strong>
+        <span>en el PC · USB</span>
+      </div>
+      <button class="icon-btn" id="btn-tema" title="Cambiar tema" aria-label="Cambiar tema">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" fill="currentColor"/></svg>
+      </button>
+    </div>
+
+    <button class="new-chat" id="btn-nueva">
+      <svg viewBox="0 0 24 24" width="17" height="17"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z" fill="currentColor"/></svg>
+      Nueva conversación
+    </button>
+
+    <div class="lista-cabecera">
+      <span>Conversaciones</span>
+      <button class="icon-btn small" id="btn-recargar" title="Recargar">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7Z" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <div class="lista" id="lista-sesiones"></div>
+
+    <div class="sidebar-pie">
+      <div class="estado-punto" id="punto-estado"></div>
+      <div class="estado-texto">
+        <strong id="pie-titulo">Buscando el teléfono…</strong>
+        <span id="pie-detalle">Conecta el cable USB</span>
+      </div>
+      <button class="icon-btn small" id="btn-reconectar" title="Reconectar">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7Z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main class="principal">
+    <header class="cabecera">
+      <div class="cab-titulo">
+        <h1 id="titulo-sesion">AntiGem</h1>
+        <span class="cab-sub" id="cab-sub">Conectando con el teléfono…</span>
+      </div>
+      <div class="cab-acciones">
+        <select id="sel-modelo" class="chip-select" title="Modelo" disabled></select>
+        <select id="sel-agente" class="chip-select" title="Agente" disabled></select>
+        <button class="icon-btn" id="btn-diagnostico" title="Diagnóstico">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 2h6v3h3v3h3v3h-3v3h-3v3H9v-3H6v-3H3V8h3V5h3V2Zm2 3v3H8v3H5v1h3v3h3v3h2v-3h3v-3h3v-1h-3V8h-3V5h-2Z" fill="currentColor"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-telefono" title="Abrir AntiGem en el teléfono">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm0 2v16h10V4H7Zm4 14h2v1h-2v-1Z" fill="currentColor"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-ajustes" title="Ajustes">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M10.6 2h2.8l.5 2.3 2 .8 2-1.2 2 2-1.2 2 .8 2 2.3.5v2.8l-2.3.5-.8 2 1.2 2-2 2-2-1.2-2 .8-.5 2.3h-2.8l-.5-2.3-2-.8-2 1.2-2-2 1.2-2-.8-2L2 13.4v-2.8l2.3-.5.8-2-1.2-2 2-2 2 1.2 2-.8L10.6 2Zm1.4 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="chat" id="chat">
+      <div class="bienvenida" id="bienvenida">
+        <div class="bienvenida-logo">
+          <svg viewBox="0 0 24 24" width="46" height="46"><path d="M12 2.6 3.4 7.3v9.4L12 21.4l8.6-4.7V7.3L12 2.6Zm0 3.1 5.7 3.1v2.1L12 8.8 6.3 10.9V9.8L12 5.7Zm0 5.4 5.7 3.1v2.1L12 13.2l-5.7 3.1v-2.1L12 11.1Z" fill="currentColor"/></svg>
+        </div>
+        <h2>Tu AntiGem, desde el PC</h2>
+        <p>El agente, las sesiones y los archivos siguen en el teléfono. Aquí solo ves y escribes en el chat.</p>
+        <button class="primario" id="btn-bienvenida">Empezar una conversación</button>
+      </div>
+      <div class="mensajes" id="mensajes"></div>
+    </section>
+
+    <footer class="compositor">
+      <div class="comp-caja">
+        <textarea id="texto" rows="1" placeholder="Escribe un mensaje…  (Enter envía · Shift+Enter salto de línea)" disabled></textarea>
+        <button class="enviar" id="btn-enviar" title="Enviar" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3.4 20.4 21 12 3.4 3.6 3 10l12 2-12 2 .4 6.4Z" fill="currentColor"/></svg>
+        </button>
+        <button class="detener oculto" id="btn-detener" title="Detener">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 7h10v10H7V7Z" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div class="comp-pie">
+        <span id="comp-estado">Sin conexión</span>
+        <span class="comp-ayuda">El trabajo se ejecuta en el teléfono</span>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<div class="capa oculto" id="capa-conexion">
+  <div class="tarjeta-conexion">
+    <div class="spinner" id="spin"></div>
+    <h2 id="conexion-titulo">Buscando el teléfono…</h2>
+    <p id="conexion-texto">Conecta el cable USB y activa la Depuración USB.</p>
+    <div class="pasos" id="conexion-pasos">
+      <div><b>1</b> Ajustes → Opciones de desarrollador → Depuración USB.</div>
+      <div><b>2</b> Acepta «Permitir depuración USB» en la pantalla del teléfono.</div>
+      <div><b>3</b> Abre AntiGem y deja que arranque el plugin del PC.</div>
+    </div>
+    <div class="tarjeta-botones">
+      <button class="primario" id="btn-reintentar">Reintentar</button>
+      <button class="secundario" id="btn-abrir-telefono">Abrir AntiGem en el teléfono</button>
+      <button class="secundario" id="btn-ver-diag">Diagnóstico</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal oculto" id="modal-diag">
+  <div class="modal-caja">
+    <header><h3>Diagnóstico</h3><button class="icon-btn" data-cerrar="modal-diag">✕</button></header>
+    <pre id="diag-texto">Cargando…</pre>
+    <footer>
+      <button class="secundario" id="btn-copiar-diag">Copiar</button>
+      <button class="primario" data-cerrar="modal-diag">Cerrar</button>
+    </footer>
+  </div>
+</div>
+
+<div class="modal oculto" id="modal-ajustes">
+  <div class="modal-caja corta">
+    <header><h3>Ajustes</h3><button class="icon-btn" data-cerrar="modal-ajustes">✕</button></header>
+    <div class="ajustes">
+      <label for="inp-clave">Clave del servidor de AntiGem</label>
+      <input id="inp-clave" type="password" autocomplete="off" spellcheck="false" placeholder="Se rellena sola desde el teléfono">
+      <p class="nota">Normalmente se lee sola del teléfono. Solo hace falta pegarla si el plugin no pudo dejarla.</p>
+      <div class="datos" id="ajustes-datos"></div>
+    </div>
+    <footer>
+      <button class="secundario" id="btn-reiniciar-enlace">Reiniciar enlace</button>
+      <button class="primario" id="btn-guardar-ajustes">Guardar y reconectar</button>
+    </footer>
+  </div>
+</div>
+
+<div class="avisos" id="avisos"></div>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>

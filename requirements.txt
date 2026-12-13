@@ -1,1 +1,1 @@
-qrcode
+pywebview>=5.1
