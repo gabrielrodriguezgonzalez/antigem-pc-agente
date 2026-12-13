@@ -21,16 +21,20 @@
  */
 
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  PUERTO_MOTOR_BASE,
   VERSION as VERSION_PUENTE,
   RUTA_PUENTE,
   borrarPuente,
   buscarServidor,
   estadoPuente,
+  fijarPuertoMotor,
   leerPuente,
   prepararPuente,
+  puertoMotor,
 } from "./puente.mjs";
 
 const VERSION = "3.0.0";
@@ -214,6 +218,84 @@ async function ejecutar(nombre) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Motor HTTP local                                                    */
+/*                                                                     */
+/* La extension de AntiGem (el plugin) no puede leer /proc ni arrancar  */
+/* procesos. Habla con este mismo proceso por HTTP en 127.0.0.1 para    */
+/* refrescar/consultar el puente. El puerto queda anotado en el archivo */
+/* del puente (motor_puerto) para que la extension lo encuentre.        */
+/* ------------------------------------------------------------------ */
+
+function iniciarMotor() {
+  const intentar = (puerto, restantes) => {
+    const servidor = http.createServer(async (peticion, respuesta) => {
+      const url = new URL(peticion.url || "/", "http://127.0.0.1");
+      const cabeceras = {
+        "content-type": "application/json; charset=utf-8",
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "cache-control": "no-store",
+      };
+      const responder = (estado, datos, tipo) => {
+        try {
+          respuesta.writeHead(estado, tipo ? { ...cabeceras, "content-type": tipo } : cabeceras);
+          respuesta.end(datos);
+        } catch {}
+      };
+      try {
+        if (peticion.method === "OPTIONS") {
+          respuesta.writeHead(204, cabeceras);
+          respuesta.end();
+          return;
+        }
+        if (url.pathname === "/salud") {
+          responder(200, JSON.stringify({ ok: true, version: VERSION, puente: VERSION_PUENTE, puerto_motor: puertoMotor(), pid: process.pid }));
+          return;
+        }
+        if (url.pathname === "/estado") {
+          responder(200, JSON.stringify(await estadoPuente()));
+          return;
+        }
+        if (url.pathname === "/preparar") {
+          const r = await prepararPuente();
+          responder(r.ok ? 200 : 503, JSON.stringify(r));
+          return;
+        }
+        if (url.pathname === "/retirar") {
+          responder(200, JSON.stringify({ ok: true, borrados: borrarPuente() }));
+          return;
+        }
+        if (url.pathname === "/diagnostico") {
+          responder(200, await textoDiagnostico(), "text/plain; charset=utf-8");
+          return;
+        }
+        responder(404, JSON.stringify({ ok: false, error: "Ruta desconocida" }));
+      } catch (err) {
+        responder(500, JSON.stringify({ ok: false, error: String(err && err.message ? err.message : err) }));
+      }
+    });
+
+    servidor.on("error", (err) => {
+      if (err && err.code === "EADDRINUSE" && restantes > 0) {
+        intentar(puerto + 1, restantes - 1);
+        return;
+      }
+      log(`Motor HTTP: no se pudo abrir el puerto ${puerto}: ${err && err.message ? err.message : err}`);
+    });
+
+    servidor.listen(puerto, "127.0.0.1", () => {
+      fijarPuertoMotor(puerto);
+      log(`Motor HTTP escuchando en 127.0.0.1:${puerto}`);
+      prepararPuente()
+        .then((r) => log(`Arranque: ${r.ok ? `puerto ${r.puerto}` : r.mensaje}`))
+        .catch((err) => log("Error al preparar: " + (err && err.message ? err.message : err)));
+    });
+  };
+
+  intentar(PUERTO_MOTOR_BASE, 12);
+}
+
+/* ------------------------------------------------------------------ */
 /* Protocolo MCP (stdio, un JSON por linea)                            */
 /* ------------------------------------------------------------------ */
 
@@ -302,9 +384,6 @@ process.stdin.on("end", () => process.exit(0));
 process.on("SIGTERM", () => process.exit(0));
 process.on("SIGINT", () => process.exit(0));
 
-// Refrescar el puente al arrancar, sin bloquear el handshake MCP.
-setTimeout(() => {
-  prepararPuente()
-    .then((r) => log(`Arranque: ${r.ok ? `puerto ${r.puerto}` : r.mensaje}`))
-    .catch((err) => log("Error al preparar: " + (err && err.message ? err.message : err)));
-}, 200);
+// Arrancar el motor HTTP y refrescar el puente al arrancar, sin bloquear el
+// handshake MCP.
+iniciarMotor();

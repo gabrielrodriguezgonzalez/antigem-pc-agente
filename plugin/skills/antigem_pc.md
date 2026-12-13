@@ -1,6 +1,6 @@
 ---
 name: AntiGem en el PC por USB
-description: Usar AntiGem desde el PC con una ventana de escritorio conectada por el cable USB. Prepara el puente, comprueba el estado y resuelve problemas de conexión.
+description: Usar AntiGem desde el PC con una ventana de escritorio conectada por el cable USB. Prepara el puente, comprueba el estado y resuelve problemas de conexión con las herramientas pc_*.
 ---
 
 # AntiGem en el PC por USB
@@ -25,10 +25,11 @@ teléfono. En el PC solo se abre una ventana con el chat (`AntiGemPC.exe`).
    - Espera a que la ventana diga «Conectado».
 3. Si el usuario dice que no conecta, llama a `pc_estado`.
 4. Si sigue sin conectar, llama a `pc_diagnostico` y revisa:
-   - ¿El servidor responde? Si no, pide abrir una conversación en AntiGem y
-     repetir `pc_preparar`.
+   - ¿El servidor responde? Si no, pide cerrar y abrir AntiGem y repetir
+     `pc_preparar`.
    - ¿El cable y la depuración USB están bien?
    - ¿El archivo `/sdcard/antiGem/pc/puente.json` existe?
+5. Para dejar de compartir el acceso, `pc_retirar` (solo con permiso).
 
 ## Reglas
 
@@ -39,9 +40,16 @@ teléfono. En el PC solo se abre una ventana con el chat (`AntiGemPC.exe`).
 - No hace falta Wi-Fi ni abrir puertos: todo va por `adb forward` sobre el
   cable USB.
 - Si el chat del PC muestra un error de credencial del modelo (401/429), no es
-  un problema del puente: el usuario debe elegir otro modelo en la lista de la
-  ventana o crear la conversación de nuevo (la ventana copia el modelo que ya
-  funcionaba).
+  un problema del puente: pide elegir otro modelo en la lista de la ventana o
+  crear la conversación de nuevo (la ventana copia el modelo que ya funcionaba).
+
+## Cómo funciona por dentro
+
+- El MCP del puente corre con AntiGem y mantiene un motor HTTP local en
+  `127.0.0.1` (puerto anotado como `motor_puerto` en el puente).
+- Este plugin habla con ese motor para preparar y diagnosticar el puente.
+- `AntiGemPC.exe` lee el puente por `adb shell cat` y crea el reenvío
+  `adb forward` al puerto del servidor.
 
 ## Descarga del programa
 

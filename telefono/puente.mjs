@@ -21,6 +21,19 @@ export const VERSION = 3;
 export const DIR = path.dirname(fileURLToPath(import.meta.url));
 export const RUTA_PUENTE = "/sdcard/antiGem/pc/puente.json";
 export const RUTA_PUENTE_LOCAL = path.join(DIR, "puente.json");
+export const PUERTO_MOTOR_BASE = 47321;
+
+// El plugin de AntiGem (la extension) habla con este proceso por HTTP local.
+// El puerto se guarda en el puente para que la extension lo encuentre.
+const motor = { puerto: 0 };
+
+export function puertoMotor() {
+  return motor.puerto;
+}
+
+export function fijarPuertoMotor(puerto) {
+  motor.puerto = Number(puerto) || 0;
+}
 
 /* ------------------------------------------------------------------ */
 /* Procesos y entorno                                                  */
@@ -211,6 +224,7 @@ export async function prepararPuente() {
     pid: servidor.pid,
     actualizado: new Date().toISOString(),
   };
+  if (motor.puerto) datos.motor_puerto = motor.puerto;
 
   const rutas = [];
   const fallos = [];
@@ -231,6 +245,7 @@ export async function prepararPuente() {
     puerto: servidor.puerto,
     clave_enmascarada: `${servidor.clave.slice(0, 4)}...${servidor.clave.slice(-4)}`,
     pid: servidor.pid,
+    motor_puerto: motor.puerto || null,
     rutas,
     fallos,
   };
@@ -265,6 +280,7 @@ export async function estadoPuente() {
     clave_enmascarada: `${String(puente.clave).slice(0, 4)}...${String(puente.clave).slice(-4)}`,
     actualizado: puente.actualizado || null,
     ruta: puente.ruta,
+    motor_puerto: Number(puente.motor_puerto) || motor.puerto || null,
     mensaje: vivo
       ? "El servidor de AntiGem responde. El PC puede conectarse por USB."
       : "El puente existe, pero el servidor no responde a esa clave. Llama a pc_preparar para refrescarlo.",

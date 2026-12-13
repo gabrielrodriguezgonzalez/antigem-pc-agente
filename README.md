@@ -44,7 +44,18 @@ La ventana también puede:
 
 ## Qué necesita el teléfono
 
-El plugin **`antigem_pc_conector_v2`** (MCP) se encarga del puente. Expone:
+### 1. El plugin «AntiGem en el PC»
+
+Descarga **[antigem-pc-1.0.0.zip](https://github.com/gabrielrodriguezgonzalez/antigem-pc-agente/raw/main/plugin/antigem-pc-1.0.0.zip)**
+y en el teléfono:
+
+1. AntiGem → **Ajustes → Plugins → Instalar** y elige el ZIP.
+2. Activa **AntiGem en el PC**.
+3. AntiGem → **Ajustes → MCP → Custom AntiGem Plugin MCP** y elige
+   **AntiGem en el PC**. Así el agente tiene las herramientas `pc_*` y la guía
+   de uso (`/plu:antigem-pc:antigem_pc`).
+
+El plugin trae la skill y las herramientas:
 
 | Herramienta      | Para qué sirve                                              |
 | ---------------- | ----------------------------------------------------------- |
@@ -53,16 +64,45 @@ El plugin **`antigem_pc_conector_v2`** (MCP) se encarga del puente. Expone:
 | `pc_diagnostico` | Informe para resolver problemas de conexión.                |
 | `pc_retirar`     | Borra el puente y deja de compartir el acceso.              |
 
+### 2. El motor del puente (MCP)
+
+El plugin necesita un pequeño proceso que sí puede leer el teléfono y escribir
+el puente. Regístralo una vez como MCP local en AntiGem (Ajustes → MCP → añadir
+servidor local):
+
+```json
+{
+  "antigem_pc_conector": {
+    "type": "local",
+    "command": [
+      "node",
+      "/ruta/al/repositorio/telefono/mcp-conector.mjs"
+    ]
+  }
+}
+```
+
+Copia `telefono/mcp-conector.mjs` y `telefono/puente.mjs` a una carpeta fija del
+teléfono y ajusta la ruta. El motor arranca con AntiGem, refresca el puente solo
+y atiende al plugin por `127.0.0.1`.
+
 El puente es un archivo pequeño:
 
 ```
 /sdcard/antiGem/pc/puente.json
-{ "version": 3, "host": "127.0.0.1", "puerto": 41501, "clave": "…" }
+{
+  "version": 3,
+  "host": "127.0.0.1",
+  "puerto": 40743,
+  "clave": "…",
+  "motor_puerto": 47321
+}
 ```
 
-Contiene la clave del servidor local de AntiGem. Cualquier app con acceso al
-almacenamiento compartido puede leerlo, así que úsalo solo en un teléfono
-personal y borra el archivo con `pc_retirar` cuando no lo necesites.
+`puerto` y `clave` son del servidor de AntiGem; `motor_puerto` es del motor que
+usa el plugin. Contiene la clave del servidor local de AntiGem. Cualquier app
+con acceso al almacenamiento compartido puede leerlo, así que úsalo solo en un
+teléfono personal y borra el archivo con `pc_retirar` cuando no lo necesites.
 
 ## En el PC
 
@@ -89,7 +129,7 @@ También se puede compilar a mano en un PC con Windows:
 pip install -r requirements.txt pyinstaller
 pyinstaller --noconfirm --clean --onefile --windowed --name AntiGemPC `
   --add-data "bin/adb;adb" --add-data "ui;ui" `
-  --hidden-import clr --collect-submodules webview --collect-data webview main.py
+  --hidden-import clr --collect-all webview --collect-all clr_loader main.py
 ```
 
 ## Problemas frecuentes

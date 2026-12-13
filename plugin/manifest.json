@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "id": "antigem-pc",
+  "name": "AntiGem en el PC",
+  "version": "1.0.0",
+  "description": "Puente USB que conecta la ventana AntiGemPC.exe del PC con AntiGem en el telefono. Prepara, comprueba, diagnostica y retira el puente, con guia de uso.",
+  "icon": "icon.svg",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "permissions": [
+    "antigemFiles"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "mcp_tools": [
+    {
+      "name": "pc_estado",
+      "description": "ES: Comprueba si el puente USB esta listo y si el servidor de AntiGem responde. Usala cuando el usuario pregunte si el PC puede conectarse o cuando AntiGemPC.exe no encuentra el telefono.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pc_preparar",
+      "description": "ES: Escribe o refresca el puente que lee AntiGemPC.exe (puerto y clave del servidor). Llamala cuando el usuario vaya a abrir el programa del PC o si pc_estado dice que el servidor no responde. Es segura: solo escribe un archivo en /sdcard/antiGem/pc/.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pc_diagnostico",
+      "description": "ES: Informe completo del puente: archivo, clave enmascarada, servidor, procesos y puertos locales. Usala cuando el usuario diga que la ventana del PC no conecta y pc_preparar no lo arregla.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pc_retirar",
+      "description": "ES: Borra el puente para dejar de compartir el acceso con el PC. Pide confirmacion al usuario antes de usarla: despues AntiGemPC.exe no podra conectarse hasta llamar a pc_preparar.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ]
+}
