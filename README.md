@@ -1,5 +1,10 @@
 # AntiGem PC · Agente por USB
 
+## Descargar
+
+- [AntiGemPC.exe (Release v1.0.0)](https://github.com/gabrielrodriguezgonzalez/antigem-pc-agente/releases/latest)
+- [AntiGemPC.exe en el repositorio](https://github.com/gabrielrodriguezgonzalez/antigem-pc-agente/raw/main/bin/AntiGemPC.exe)
+
 Ventana para Windows que **mueve el agente al PC**: ejecuta OpenCode en el
 ordenador y conecta el teléfono por el **cable USB** con `adb reverse`. Los
 modelos, la terminal, los archivos y las sesiones viven en el PC; el teléfono
