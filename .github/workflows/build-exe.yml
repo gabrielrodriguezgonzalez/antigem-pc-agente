@@ -2,6 +2,11 @@ name: build-exe
 
 on:
   workflow_dispatch:
+    inputs:
+      project_type:
+        description: Tipo de proyecto (informativo)
+        required: false
+        default: python
   push:
     branches: [main]
 
