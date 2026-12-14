@@ -80,6 +80,57 @@
       <div class="mensajes" id="mensajes"></div>
     </section>
 
+    <aside class="panel-lateral" id="panel-lateral">
+      <div class="panel-tabs">
+        <button class="panel-tab activa" id="tab-actividad" data-panel="actividad">Actividad</button>
+        <button class="panel-tab" id="tab-archivos" data-panel="archivos">Archivos</button>
+      </div>
+
+      <div class="panel-contenido" id="panel-actividad">
+        <div class="panel-vacio" id="actividad-vacia">
+          <div class="icono">💤</div>
+          <p>El agente está esperando tu mensaje.</p>
+          <p class="sub">Cuando respondas, aquí verás el razonamiento, las herramientas y los pasos del agente en tiempo real.</p>
+        </div>
+        <div class="actividad-lista" id="actividad-lista"></div>
+      </div>
+
+      <div class="panel-contenido oculto" id="panel-archivos">
+        <div class="archivos-cabecera">
+          <span class="archivos-titulo">Archivos del proyecto</span>
+          <select id="sel-proyecto" class="chip-select" title="Proyecto" style="max-width:190px"></select>
+          <button class="icon-btn" id="btn-refrescar-archivos" title="Refrescar">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7Z" fill="currentColor"/></svg>
+          </button>
+        </div>
+        <div class="espejo">
+          <div class="espejo-ruta" id="espejo-ruta">Copia local en el PC: —</div>
+          <div class="espejo-estado" id="espejo-estado">Se sincroniza al conectar por USB</div>
+          <button type="button" class="accion" id="btn-sincronizar">Sincronizar ahora</button>
+        </div>
+        <input id="busqueda-archivos" class="busqueda-archivos" type="search" placeholder="Buscar archivo…" autocomplete="off">
+        <div class="archivos-vacio" id="archivos-vacio">
+          <div class="icono">📁</div>
+          <p>Sin proyecto seleccionado aún.</p>
+          <p class="sub">Abre una conversación y el agente trabajará sobre un proyecto. Sus archivos aparecerán aquí.</p>
+        </div>
+        <div class="arbol" id="arbol"></div>
+        <div class="archivos-lista" id="archivos-lista"></div>
+        <div class="visor oculto" id="visor">
+          <div class="visor-cabecera">
+            <span class="visor-ruta" id="visor-ruta" title=""></span>
+            <span class="visor-acciones">
+              <button type="button" class="accion fuerte" id="btn-guardar-archivo">Guardar</button>
+              <button type="button" class="accion" id="btn-descargar-archivo">Descargar</button>
+            </span>
+          </div>
+          <textarea id="visor-texto" spellcheck="false" rows="16"></textarea>
+          <div class="visor-pie">Guardar escribe en el teléfono y actualiza la copia del PC. Descargar guarda una copia suelta.</div>
+        </div>
+        <div class="visor-vacio" id="visor-vacio">Toca un archivo para verlo y editarlo aquí.</div>
+      </div>
+    </aside>
+
     <footer class="compositor">
       <div class="editando oculto" id="editando">
         <span class="editando-titulo">Editando mensaje</span>

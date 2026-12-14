@@ -26,9 +26,11 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -40,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP = "AntiGem"
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
 
@@ -51,6 +53,18 @@ LOG_FILE = BASE / "conexion.log"
 
 PUENTE_REMOTO = "/sdcard/antiGem/pc/puente.json"
 UI_PORT_INICIAL = 8890
+
+# Copia local del proyecto en el PC (Documentos o home si no hay Documentos).
+def _docs_dir() -> Path:
+    for cand in (Path.home() / "Documents", Path.home() / "Documentos"):
+        if cand.exists():
+            return cand
+    return Path.home() / "Documents"
+
+
+ESPEJO_BASE = _docs_dir() / "AntiGemPC-sync"
+ESPEJO_MAX_BYTES = 8 * 1024 * 1024  # por archivo; los binarios grandes se omiten
+ESPEJO_MAX_ARCHIVOS = 400
 
 CFG_DEFECTO = {
     "clave": "",
@@ -281,6 +295,245 @@ def probar_opencode(adb: Adb, serial: str, puerto_phone: int):
         except Exception:
             pass
         adb.quitar_forward(serial, local)
+
+
+# ---------------------------------------------------------------------------
+# Copia local del proyecto (espejo en el PC)
+# ---------------------------------------------------------------------------
+
+def _sha(texto: str) -> str:
+    return hashlib.sha256(texto.encode("utf-8", "replace")).hexdigest()
+
+
+def _seguro(rel: str) -> bool:
+    """True si la ruta relativa es segura para escribir bajo el espejo."""
+    rel = (rel or "").replace("\\", "/").strip("/")
+    if not rel or rel.startswith("..") or "/../" in rel or rel.endswith("/.."):
+        return False
+    if ":" in rel.split("/")[0]:  # C:/
+        return False
+    return True
+
+
+def espejo_dir(proyecto: str) -> Path:
+    nombre = Path(proyecto.rstrip("/")).name or "proyecto"
+    seguro = "".join(c if c.isalnum() or c in "-_." else "_" for c in nombre) or "proyecto"
+    return ESPEJO_BASE / seguro
+
+
+def espejo_manifiesto(ruta_dir: Path) -> dict:
+    f = ruta_dir / ".antigempc-manifiesto.json"
+    try:
+        datos = json.loads(f.read_text(encoding="utf-8"))
+        if isinstance(datos, dict) and isinstance(datos.get("archivos"), dict):
+            return datos
+    except Exception:
+        pass
+    return {"proyecto": "", "actualizado": "", "archivos": {}}
+
+
+def espejo_guardar_manifiesto(ruta_dir: Path, datos: dict) -> None:
+    try:
+        ruta_dir.mkdir(parents=True, exist_ok=True)
+        (ruta_dir / ".antigempc-manifiesto.json").write_text(
+            json.dumps(datos, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    except Exception as e:
+        log(f"Espejo: no se pudo guardar el manifiesto: {e}")
+
+
+def espejo_escribir(proyecto: str, rel: str, contenido: str) -> bool:
+    if not _seguro(rel):
+        return False
+    destino = espejo_dir(proyecto) / rel
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(contenido, encoding="utf-8")
+        return True
+    except Exception as e:
+        log(f"Espejo: no se pudo escribir {rel}: {e}")
+        return False
+
+
+ESPEJO_OMITIR_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".cache"}
+ESPEJO_BINARIO = re.compile(
+    r"\.(png|jpe?g|gif|webp|ico|exe|dll|so|dylib|zip|gz|bz2|xz|tar|7z|pdf|mp[34]|wav|ogg|flac|mov|bin)$",
+    re.IGNORECASE,
+)
+
+
+def _espejo_saltar(rel: str, tipo: str = "file") -> bool:
+    rel = (rel or "").replace("\\", "/").strip("/")
+    partes = [p for p in rel.split("/") if p]
+    if not partes or rel == "/":
+        return True
+    if any(p in ESPEJO_OMITIR_DIRS for p in partes):
+        return True
+    if ESPEJO_BINARIO.search(rel):
+        return True
+    return False
+
+
+def _espejo_leer_local(ruta_dir: Path, rel: str) -> str | None:
+    destino = ruta_dir / rel
+    try:
+        if destino.is_file():
+            return destino.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    return None
+
+
+def _espejo_conflicto_txt(ruta_dir: Path, rel: str, contenido_pc: str, contenido_tel: str) -> None:
+    partes = [p for p in rel.replace("\\", "/").split("/") if p]
+    base = partes[-1] if partes else "archivo"
+    raiz, ext = os.path.splitext(base)
+    nombre = f"{raiz}-conflicto-PC{ext}"
+    destino = ruta_dir.joinpath(*(partes[:-1] + [nombre])) if len(partes) > 1 else ruta_dir / nombre
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(
+            "CONFLICTO DE SINCRONIZACIÓN\n"
+            "--------------------------\n"
+            f"Archivo: {rel}\n"
+            "Este archivo cambió a la vez en el PC y en el teléfono.\n"
+            "La copia del PC se conservó aqui; la del teléfono se descargó encima.\n"
+            "Edita uno de los dos y vuelve a guardar en el telefono para resolverlo.\n\n"
+            "===== COPIA DEL PC =====\n\n" + contenido_pc + "\n\n"
+            "===== COPIA DEL TELEFONO =====\n\n" + contenido_tel,
+            encoding="utf-8",
+        )
+    except Exception as e:
+        log(f"Espejo: no se pudo guardar el conflicto de {rel}: {e}")
+
+
+def espejo_sincronizar(enlace: "Enlace", proyecto: str) -> dict:
+    """Baja del telefono los archivos del proyecto a la copia local del PC.
+
+    No borra nunca nada del PC: si la copia del PC difiere del telefono y
+    tambien del manifiesto (hubo edicion en ambos lados), conserva la copia
+    del PC en «<nombre>-conflicto-PC» y descarga la del telefono.
+    """
+    proyecto = (proyecto or "").strip()
+    if not proyecto:
+        return {"ok": False, "mensaje": "Falta el proyecto", "descargados": 0, "conflictos": 0}
+    est = enlace.snapshot()
+    puerto = est.get("puerto_pc")
+    clave = str(enlace.cfg.get("clave") or "")
+    if est.get("estado") != "conectado" or not puerto or not clave:
+        return {"ok": False, "mensaje": "Sin conexion con el telefono", "descargados": 0, "conflictos": 0}
+
+    ruta_dir = espejo_dir(proyecto)
+    manifiesto = espejo_manifiesto(ruta_dir)
+    previos = manifiesto.get("archivos") or {}
+
+    cabeceras = {"Authorization": basic_auth("opencode", clave), "User-Agent": f"AntiGemPC/{VERSION}"}
+    loc = urllib.parse.quote(proyecto)
+    descargados = 0
+    conflictos = 0
+    omitidos = 0
+    nuevos: dict = {}
+
+    def _get(ruta: str, timeout: float = 20):
+        conn = http.client.HTTPConnection("127.0.0.1", int(puerto), timeout=timeout)
+        try:
+            conn.request("GET", ruta, headers=cabeceras)
+            resp = conn.getresponse()
+            datos = resp.read()
+            return resp.status, datos
+        finally:
+            conn.close()
+
+    try:
+        _estado, cuerpo = _get(f"/api/fs/find?location[directory]={loc}&query=&limit=400")
+        datos = json.loads(cuerpo.decode("utf-8", "replace")) if cuerpo else {}
+    except Exception as e:
+        return {"ok": False, "mensaje": f"No se pudo listar el proyecto: {e}", "descargados": 0, "conflictos": 0}
+
+    entradas = datos.get("data") or datos.get("entradas") or []
+    for entrada in entradas:
+        rel = str(entrada.get("path") or "") if isinstance(entrada, dict) else ""
+        tipo = (entrada.get("type") or "file") if isinstance(entrada, dict) else "file"
+        rel = rel.lstrip("/")
+        if not rel or rel == "/":
+            continue
+        if tipo != "file" or _espejo_saltar(rel, tipo):
+            omitidos += 1
+            continue
+        if len(nuevos) >= ESPEJO_MAX_ARCHIVOS:
+            omitidos += 1
+            continue
+        try:
+            _s, crudo = _get(f"/api/fs/read/{urllib.parse.quote(rel)}?location[directory]={loc}", timeout=30)
+        except Exception as e:
+            log(f"Espejo: no se pudo leer {rel}: {e}")
+            continue
+        if len(crudo) > ESPEJO_MAX_BYTES:
+            omitidos += 1
+            continue
+        try:
+            texto_tel = crudo.decode("utf-8")
+        except Exception:
+            omitidos += 1
+            continue
+
+        huella_tel = _sha(texto_tel)
+        texto_pc = _espejo_leer_local(ruta_dir, rel)
+        huella_pc_previa = previos.get(rel, {}).get("hash") if isinstance(previos.get(rel), dict) else None
+
+        if texto_pc is not None and _sha(texto_pc) != huella_tel:
+            if huella_pc_previa and _sha(texto_pc) != huella_pc_previa and texto_pc != texto_tel:
+                conflictos += 1
+                _espejo_conflicto_txt(ruta_dir, rel, texto_pc, texto_tel)
+
+        destino = ruta_dir / rel
+        if texto_pc != texto_tel:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(texto_tel, encoding="utf-8")
+            descargados += 1
+        nuevos[rel] = {"tamano": len(texto_tel.encode("utf-8")), "hash": huella_tel}
+
+    ahora = time.strftime("%Y-%m-%d %H:%M:%S")
+    espejo_guardar_manifiesto(
+        ruta_dir,
+        {"proyecto": proyecto, "actualizado": ahora, "archivos": nuevos},
+    )
+    _espejo_ultimo.update(
+        {"proyecto": proyecto, "ruta": str(ruta_dir), "actualizado": ahora, "archivos": len(nuevos)}
+    )
+    mensaje = "Copia local actualizada"
+    if conflictos:
+        mensaje = f"{descargados} descargado(s) · {conflictos} conflicto(s) guardado(s) en «-conflicto-PC»"
+    elif descargados:
+        mensaje = f"{descargados} archivo(s) actualizados en el PC"
+    else:
+        mensaje = "Copia local al dia"
+    log(f"Espejo: {proyecto} -> {ruta_dir} ({len(nuevos)} archivos, {conflictos} conflictos)")
+    return {
+        "ok": True,
+        "rutaLocal": str(ruta_dir),
+        "actualizado": ahora,
+        "descargados": descargados,
+        "conflictos": conflictos,
+        "omitidos": omitidos,
+        "mensaje": mensaje,
+    }
+
+
+_espejo_ultimo: dict = {}
+
+
+def espejo_actualizar_hash(proyecto: str, rel: str, contenido: str) -> None:
+    """Tras Guardar desde el visor, el manifiesto debe igualar lo guardado."""
+    ruta_dir = espejo_dir(proyecto)
+    datos = espejo_manifiesto(ruta_dir)
+    datos["proyecto"] = proyecto
+    datos["actualizado"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    datos.setdefault("archivos", {})[rel] = {
+        "tamano": len(contenido.encode("utf-8")),
+        "hash": _sha(contenido),
+    }
+    espejo_guardar_manifiesto(ruta_dir, datos)
 
 
 # ---------------------------------------------------------------------------
@@ -659,6 +912,62 @@ class Proxy(BaseHTTPRequestHandler):
             return
         if ruta == "/__abrir-telefono":
             self._json({"ok": True, "mensaje": self.enlace.abrir_en_telefono()})
+            return
+        if ruta == "/__espejo/estado":
+            if _espejo_ultimo.get("ruta"):
+                self._json(
+                    {
+                        "ok": True,
+                        "ruta": _espejo_ultimo["ruta"],
+                        "actualizado": _espejo_ultimo.get("actualizado", ""),
+                        "archivos": _espejo_ultimo.get("archivos", 0),
+                    }
+                )
+            else:
+                try:
+                    dirs = [p for p in ESPEJO_BASE.iterdir() if p.is_dir()] if ESPEJO_BASE.exists() else []
+                    cand = None
+                    for d in dirs:
+                        m = espejo_manifiesto(d)
+                        if m.get("archivos"):
+                            cand = (d, m)
+                    if cand:
+                        d, m = cand
+                        self._json({"ok": True, "ruta": str(d), "actualizado": m.get("actualizado", ""), "archivos": len(m.get("archivos", {}))})
+                    else:
+                        self._json({"ok": True, "ruta": str(ESPEJO_BASE), "actualizado": "", "archivos": 0})
+                except Exception:
+                    self._json({"ok": True, "ruta": str(ESPEJO_BASE), "actualizado": "", "archivos": 0})
+            return
+        if ruta == "/__espejo/escribir":
+            try:
+                datos = json.loads(cuerpo.decode("utf-8") or "{}")
+                proyecto = str(datos.get("proyecto") or "")
+                rel = str(datos.get("ruta") or "")
+                contenido = str(datos.get("contenido") or "")
+                if not proyecto or not _seguro(rel):
+                    self._json({"ok": False, "error": "Ruta no segura o proyecto ausente"}, 400)
+                    return
+                ok = espejo_escribir(proyecto, rel, contenido)
+                if ok:
+                    espejo_actualizar_hash(proyecto, rel, contenido)
+                    _espejo_ultimo.update({"proyecto": proyecto, "ruta": str(espejo_dir(proyecto))})
+                self._json({"ok": ok, "ruta": str(espejo_dir(proyecto) / rel)})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            return
+        if ruta == "/__espejo/sincronizar":
+            try:
+                datos = json.loads(cuerpo.decode("utf-8") or "{}")
+                proyecto = str(datos.get("proyecto") or "")
+                if not proyecto:
+                    self._json({"ok": False, "mensaje": "Falta el proyecto"}, 400)
+                    return
+                resumen = espejo_sincronizar(self.enlace, proyecto)
+                resumen.setdefault("rutaLocal", str(espejo_dir(proyecto)))
+                self._json(resumen)
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 400)
             return
         if ruta == "/__ajustes":
             try:
